@@ -1,0 +1,18 @@
+{
+  "name": "omp-manual-account",
+  "version": "0.1.0",
+  "description": "Choose one OpenAI Codex account per Oh My Pi session without automatic account switching.",
+  "type": "module",
+  "author": "Nigh",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Nigh/omp-manual-account.git"
+  },
+  "homepage": "https://github.com/Nigh/omp-manual-account#readme",
+  "bugs": "https://github.com/Nigh/omp-manual-account/issues",
+  "keywords": ["oh-my-pi", "omp", "omp-plugin", "openai-codex", "account-switcher", "oauth"],
+  "files": ["src", "README.zh-CN.md"],
+  "omp": { "extensions": ["./src/index.js"] },
+  "scripts": { "test": "node --test" }
+}
