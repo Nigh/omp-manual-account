@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import manualAccount from '../src/index.js';
 import { messages } from '../src/messages.js';
+import { usageDescriptions } from '../src/usage.js';
 
 test('locale precedence, script variants and English fallback', () => {
   const en = messages({ LANG: 'en_US.UTF-8' });
@@ -13,16 +14,17 @@ test('locale precedence, script variants and English fallback', () => {
   assert.equal(messages({ LANG: 'de_DE' }), en);
   assert.match(cn.required, /账户/);
   assert.match(tw.required, /帳戶/);
-  assert.match(en.required, /No Codex account/);
+  assert.match(en.required, /No OAuth account/);
   for (const locale of [cn, tw]) assert.deepEqual(Object.keys(locale).sort(), Object.keys(en).sort());
 });
 
 // Exercise the extension through its host callbacks without touching real logins.
-function session(requested, accounts, select) {
+function session(requested, accounts, select, provider = 'openai-codex') {
   const events = {};
   const pools = new Map();
   const auth = {
-    oauth: { accounts: () => accounts },
+    oauth: { accounts: service => service === provider ? accounts : [] },
+    usage: { reports: async () => [] },
     sessions: {
       restrict: (_, id, allowed) => pools.set(id, allowed),
       unrestrict: (_, id) => pools.delete(id),
@@ -30,25 +32,25 @@ function session(requested, accounts, select) {
       pin: (provider, id, credentialId) => auth.sessions.permits(provider, id, credentialId),
     },
     keys: {
-      get: (provider, id) => provider === 'openai-codex' ? pools.get(id) : provider,
+      get: (service, id) => service === provider ? pools.get(id) : service,
       getWithCredential: (_, id) => pools.get(id),
     },
   };
   let command;
   manualAccount({
     on: (event, handler) => { events[event] = handler; },
-    registerFlag() {}, getFlag: () => requested,
-    registerCommand: (_, options) => { command = options.handler; },
+    registerFlag() {}, getFlag: name => name === 'oauth-account' ? requested : undefined,
+    registerCommand: (name, options) => { if (name === 'oauth-account') command = options.handler; },
   });
   const ctx = {
-    agent: { kind: 'main' }, model: { provider: 'openai-codex' }, modelRegistry: { authStorage: auth },
+    agent: { kind: 'main' }, model: { provider }, modelRegistry: { authStorage: auth },
     sessionManager: { getSessionId: () => 'main' }, isIdle: () => true, hasUI: !!select,
     ui: { select, notify() {}, setStatus() {} },
   };
   return {
     start: (type = 'session_start') => events[type]({ type }, ctx),
     choose: args => command(args, ctx),
-    allowed: id => auth.keys.get('openai-codex', id),
+    allowed: id => auth.keys.get(provider, id),
     auth,
   };
 }
@@ -60,7 +62,7 @@ test('no implicit choice on cancel, missing flag, empty pool or ambiguous email'
   for (const s of [session(undefined, [personal], () => undefined), session(undefined, [personal]),
     session(personal.email, []), session(personal.email, [personal, team])]) {
     await s.start();
-    await assert.rejects(s.allowed(), /codex-account/);
+    await assert.rejects(s.allowed(), /oauth-account/);
     assert.equal(await s.auth.keys.get('other'), 'other');
   }
 });
@@ -73,24 +75,51 @@ test('one workspace only, including auxiliary requests; invalid switch and new s
   await s.choose(personal.key);
   assert.deepEqual(await s.allowed('title'), [personal.key]);
   await s.choose('unknown@example.com');
-  await assert.rejects(s.allowed('title'), /codex-account/);
+  await assert.rejects(s.allowed('title'), /oauth-account/);
   await s.choose(team.key);
   await s.start('session_switch');
-  await assert.rejects(s.allowed(), /codex-account/);
+  await assert.rejects(s.allowed(), /oauth-account/);
 });
 
 test('manual selection, cancellation during a switch, and a conflicting child pool', async () => {
   let calls = 0;
-  const s = session(undefined, [personal, team], (_, items) => calls++ === 0 ? items[2] : undefined);
+  const s = session(undefined, [personal, team], (_, items) => calls++ === 0 ? items[2].label : undefined);
   await s.start();
   await s.choose('');
   assert.deepEqual(await s.allowed(), [team.key]);
   s.auth.sessions.restrict('openai-codex', 'child', [personal.key]);
-  await assert.rejects(s.allowed('child'), /Codex/);
+  await assert.rejects(s.allowed('child'), /OAuth/);
   s.auth.sessions.restrict('openai-codex', 'restricted', [team.key]);
   assert.deepEqual(await s.allowed('restricted'), [team.key]);
   await s.choose(personal.key);
-  await assert.rejects(s.allowed('restricted'), /Codex/);
+  await assert.rejects(s.allowed('restricted'), /OAuth/);
   await s.choose(team.key);
   assert.deepEqual(await s.allowed('restricted'), [team.key]);
+});
+
+test('organization, account and project identities', async () => {
+  for (const [provider, account] of [
+    ['anthropic', team],
+    ['github-copilot', { accountId: '123', key: 'account:123' }],
+    ['google-gemini-cli', { projectId: 'project', key: 'project:project' }],
+  ]) {
+    const s = session(account.key, [{ ...account, credentialId: 1 }], undefined, provider);
+    await s.start();
+    assert.deepEqual(await s.allowed(), [account.key]);
+  }
+});
+
+test('quota belongs to one login; ambiguous reports and outages do not leak estimates', async () => {
+  const t = messages({ LANG: 'en' });
+  const limits = [{ label: '5h', amount: { usedFraction: 0.75 }, window: { resetsAt: Date.now() + 3600000 } },
+    { label: '7d', amount: { remainingFraction: 0 } }];
+  const reports = [{ provider: 'anthropic', metadata: { credentialId: 2 }, limits },
+    { provider: 'anthropic', metadata: { email: personal.email }, limits }];
+  const usage = { reports: async () => reports };
+  const show = () => usageDescriptions({ usage }, 'anthropic', [personal, team], t);
+  const [first, second] = await show();
+  assert.equal(first, t.unavailable);
+  assert.match(second, /5h 25% · Resets .*\d\d:\d\d.*7d 0% · Resets —/);
+  usage.reports = async () => { throw new Error('offline'); };
+  assert.deepEqual(await show(), [t.unavailable, t.unavailable]);
 });

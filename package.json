@@ -1,7 +1,7 @@
 {
   "name": "omp-manual-account",
-  "version": "0.1.0",
-  "description": "Choose one OpenAI Codex account per Oh My Pi session without automatic account switching.",
+  "version": "0.2.0",
+  "description": "Choose an OAuth account per provider in Oh My Pi and see remaining quota and reset times.",
   "type": "module",
   "author": "Nigh",
   "license": "MIT",
