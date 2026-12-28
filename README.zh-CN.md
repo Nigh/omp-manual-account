@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-在 [Oh My Pi（omp）](https://omp.sh/) 的每次会话中，按提供商手动指定唯一的 OAuth 账户。选择前查看剩余额度和本地重置时间，不自动换号。
+在 [Oh My Pi（omp）](https://omp.sh/) 的每次会话中，按提供商手动指定唯一的 OAuth 账户，不自动换号。选择器显示剩余额度和重置倒计时，例如「1天2小时3分钟后重置」。每次打开时重新计算，不足一分钟按一分钟显示。
 
 社区插件，面向 omp **19.8.15**。支持 omp 能识别身份的 OAuth 登录，包括 Codex、Anthropic、GitHub Copilot 和 Gemini CLI。无需构建，无运行时依赖。
 
