@@ -31,7 +31,7 @@ export async function usageDescriptions(auth, provider, accounts, t) {
   } catch {
     return accounts.map(() => t.unavailable);
   }
-  const date = new Intl.DateTimeFormat('sv-SE', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const now = Date.now();
   for (const report of reports || []) {
     if (report.provider !== provider) continue;
     for (const limit of report.limits) {
@@ -39,8 +39,11 @@ export async function usageDescriptions(auth, provider, accounts, t) {
       const owners = accounts.filter(a => matches(a, meta));
       if (owners.length !== 1) continue;
       const reset = limit.window?.resetsAt;
-      const time = Number.isFinite(reset) && reset > Date.now() ? date.format(reset) : '—';
-      rows[accounts.indexOf(owners[0])].push(`${limit.label || limit.window?.label || limit.id} ${remaining(limit.amount)} · ${t.reset} ${time}`);
+      const minutes = Number.isFinite(reset) ? Math.ceil((reset - now) / 60000) : 0;
+      const countdown = minutes > 0
+        ? t.countdown(Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24, minutes % 60)
+        : t.noReset;
+      rows[accounts.indexOf(owners[0])].push(`${limit.label || limit.window?.label || limit.id} ${remaining(limit.amount)} · ${countdown}`);
     }
   }
   return rows.map(row => row.length ? `${t.left} ${row.join(' | ')}` : t.unavailable);

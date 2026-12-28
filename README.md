@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Choose one OAuth login per provider in each [Oh My Pi (omp)](https://omp.sh/) session. See remaining quota and local reset times before you choose. No automatic switch to another login.
+Choose one OAuth login per provider in each [Oh My Pi (omp)](https://omp.sh/) session. The picker shows remaining quota and time until reset (for example, `1d 2h 3m`). Each time you open it, the countdown is recalculated and rounded up to the next minute. No automatic switch to another login.
 
 Community extension for omp **19.8.15**. Supports identifiable OAuth logins such as Codex, Anthropic, GitHub Copilot and Gemini CLI. No build step or runtime dependencies.
 

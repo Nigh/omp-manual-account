@@ -119,7 +119,26 @@ test('quota belongs to one login; ambiguous reports and outages do not leak esti
   const show = () => usageDescriptions({ usage }, 'anthropic', [personal, team], t);
   const [first, second] = await show();
   assert.equal(first, t.unavailable);
-  assert.match(second, /5h 25% · Resets .*\d\d:\d\d.*7d 0% · Resets —/);
+  assert.equal(second, 'Left: 5h 25% · Resets in 1h 0m | 7d 0% · Resets —');
   usage.reports = async () => { throw new Error('offline'); };
   assert.deepEqual(await show(), [t.unavailable, t.unavailable]);
+});
+
+test('reset countdown rounds up partial minutes and carries across hours and days', async ctx => {
+  const now = 1700000000000;
+  ctx.mock.method(Date, 'now', () => now);
+  const limit = { label: '7d', amount: { remainingFraction: 0.5 }, window: {} };
+  const usage = { reports: async () => [{ provider: 'anthropic', metadata: { credentialId: 1 }, limits: [limit] }] };
+  for (const [lang, ms, expected] of [
+    ['zh-CN', (1440 + 123) * 60000, '1天2小时3分钟后重置'],
+    ['zh-TW', 86400000 - 1, '1天0小時0分鐘後重設'],
+    ['en', 3600000 - 1, 'Resets in 1h 0m'],
+    ['en', 1, 'Resets in 1m'],
+    ['en', 0, 'Resets —'],
+    ['en', -1, 'Resets —'],
+  ]) {
+    limit.window.resetsAt = now + ms;
+    const [row] = await usageDescriptions({ usage }, 'anthropic', [personal], messages({ LANG: lang }));
+    assert.equal(row.split(' · ')[1], expected);
+  }
 });
